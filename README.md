@@ -3360,7 +3360,14 @@ at startup, not in the middle of a failover.
   client has, so a missing model raises `ValueError` naming the setting
   (`embeddings.model`, `images.model`, `videos.model`,
   `speech_to_speech.model`, `voice.model`) and an unreachable one raises
-  `AiModelUnreachableError`, in every mode but `off`. Voyage embeddings,
+  `AiModelUnreachableError`, in every mode but `off`. "Unreachable" here
+  means the client cannot call the model at all: no key, a rejected key,
+  no AWS credentials, or the extra is not installed. It is the same
+  status that stops the completions primary in `prune` (see above). A
+  transient failure (timeout, 5xx, dropped connection) or a probe that
+  cannot ask (`unverifiable`) never raises, in any mode: the check logs
+  `model_check_error` or `model_unverifiable` and the client builds.
+  Voyage embeddings,
   an engine's default model (no model set), the other voice engines, and a
   voice client given its own `base_url` are not probed.
 

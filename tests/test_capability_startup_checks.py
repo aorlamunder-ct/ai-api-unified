@@ -52,6 +52,10 @@ def _fake_probes() -> Iterator[list[tuple[str, str]]]:
                 return S.MISSING, "fake 404"
             if "badkey" in model:
                 return S.UNREACHABLE, "fake 401"
+            if "flaky" in model:
+                return S.ERROR, "fake timeout"
+            if "opaque" in model:
+                return S.UNVERIFIABLE, "fake no catalog"
             return S.AVAILABLE, "ok"
 
         return _probe
@@ -121,6 +125,45 @@ class TestModelCheck:
         assert info.value.model == "badkey-model"
         assert info.value.engine
         assert info.value.detail
+
+    @pytest.mark.parametrize("str_mode", ["prune", "strict"])
+    @pytest.mark.parametrize(
+        ("str_model", "str_log_event"),
+        [("flaky-model", "model_check_error"), ("opaque-model", "model_unverifiable")],
+    )
+    def test_embeddings_build_on_a_transient_or_unverifiable_check(
+        self,
+        str_mode: str,
+        str_model: str,
+        str_log_event: str,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A timeout, 5xx, network error, or a probe that cannot ask never blocks the build, in any mode."""
+        with caplog.at_level("DEBUG"):
+            client: Any = _build(
+                "get_ai_embedding_client",
+                _env(AI_MODEL_CHECK=str_mode, EMBEDDING_MODEL_NAME=str_model),
+            )
+        assert client.model == str_model
+        assert any(
+            getattr(record, "ai_model_check_event", None) == str_log_event
+            for record in caplog.records
+        )
+
+    @pytest.mark.parametrize("str_mode", ["prune", "strict"])
+    @pytest.mark.parametrize(
+        ("str_model", "type_error"),
+        [("model-gone", ValueError), ("badkey-model", AiModelUnreachableError)],
+    )
+    def test_embeddings_raise_on_missing_or_unreachable_in_prune_and_strict(
+        self, str_mode: str, str_model: str, type_error: type[Exception]
+    ) -> None:
+        """Missing and unreachable (no key, rejected key, no extra) raise, as the completions primary does."""
+        with pytest.raises(type_error):
+            _build(
+                "get_ai_embedding_client",
+                _env(AI_MODEL_CHECK=str_mode, EMBEDDING_MODEL_NAME=str_model),
+            )
 
     def test_the_unreachable_error_survives_pickling(self) -> None:
         import pickle
